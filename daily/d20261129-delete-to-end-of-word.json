@@ -1,0 +1,24 @@
+{
+  "id": "d20261129-delete-to-end-of-word",
+  "title": "Delete to end of word",
+  "area": "motions",
+  "level": 1,
+  "brief": "Remove from cursor to the end of the current word, leaving the rest.",
+  "text": "hello world test",
+  "solution": "de",
+  "expect": {
+    "text": " world test"
+  },
+  "why": "'de' deletes from cursor through end of word efficiently.",
+  "author": "claude (daily)",
+  "date": "2026-11-29",
+  "generated": true,
+  "model": "claude-sonnet-5",
+  "prompt": "v2.3:8adc422b4c4e",
+  "cursor": [
+    1,
+    0
+  ],
+  "par_seconds": 5,
+  "hint": "Use d with an e motion."
+}
