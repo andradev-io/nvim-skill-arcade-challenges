@@ -1,0 +1,24 @@
+{
+  "id": "d20261201-macro-tag-every-log-line",
+  "title": "Macro: tag every log line",
+  "area": "macros",
+  "level": 3,
+  "brief": "A server log is missing severity tags. Record a macro that prepends [INFO] to each line and replay it for all five lines.",
+  "text": "Server started\nListening on 8080\nDB connected\nCache warmed\nReady",
+  "solution": "qqI[INFO] <Esc>jq4@q",
+  "expect": {
+    "text": "[INFO] Server started\n[INFO] Listening on 8080\n[INFO] DB connected\n[INFO] Cache warmed\n[INFO] Ready"
+  },
+  "why": "Recording a macro with q lets you repeat a multi-keystroke edit across many lines without retyping it. 4@q replays it four more times.",
+  "author": "claude (daily)",
+  "date": "2026-12-01",
+  "generated": true,
+  "model": "claude-fable-5.2",
+  "prompt": "v2.3:030615f7a35a",
+  "cursor": [
+    1,
+    0
+  ],
+  "par_seconds": 20,
+  "hint": "Start recording with qq, insert the tag, move down, stop with q, then replay."
+}
