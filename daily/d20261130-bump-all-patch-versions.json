@@ -1,0 +1,25 @@
+{
+  "id": "d20261130-bump-all-patch-versions",
+  "title": "Bump all patch versions",
+  "area": "search",
+  "level": 2,
+  "brief": "A package.json has three dependencies at patch version 0. Bump every \".0\" to \".1\" in the version strings only.",
+  "text": "{\n  \"dependencies\": {\n    \"alpha\": \"^1.2.0\",\n    \"beta\": \"~3.4.0\",\n    \"gamma\": \"^0.9.0\"\n  }\n}",
+  "solution": ":%s/\\.0\\(\\\"\\)/.1\\1/g<CR>",
+  "expect": {
+    "text": "{\n  \"dependencies\": {\n    \"alpha\": \"^1.2.1\",\n    \"beta\": \"~3.4.1\",\n    \"gamma\": \"^0.9.1\"\n  }\n}"
+  },
+  "why": "The pattern matches .0 followed by a quote, ensuring we only change version numbers and not other zeros. The back-reference \\1 preserves the closing quote.",
+  "author": "claude (daily)",
+  "date": "2026-11-30",
+  "generated": true,
+  "model": "claude-sonnet-5",
+  "prompt": "v2.3:8e82a2ae7993",
+  "ft": "json",
+  "cursor": [
+    3,
+    17
+  ],
+  "par_seconds": 15,
+  "hint": "Match .0 before the closing quote."
+}
