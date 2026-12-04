@@ -1,0 +1,25 @@
+{
+  "id": "d20261201-refactor-go-error-variab",
+  "title": "Refactor: Go error variable",
+  "area": "refactor",
+  "level": 3,
+  "brief": "The Go code uses 'err' but the team standard is 'e'. Rename only the error variable across these lines.",
+  "text": "data, err := Read()\nif err != nil {\n\treturn err\n}",
+  "solution": ":%s/\\<err\\>/e/g<CR>",
+  "expect": {
+    "text": "data, e := Read()\nif e != nil {\n\treturn e\n}"
+  },
+  "why": "Using \\< and \\> ensures the substitution matches the whole word 'err', preventing accidental changes to words like 'error'.",
+  "author": "claude (daily)",
+  "date": "2026-12-01",
+  "generated": true,
+  "model": "claude-opus-5-5",
+  "prompt": "v2.3:030615f7a35a",
+  "ft": "go",
+  "cursor": [
+    1,
+    0
+  ],
+  "par_seconds": 15,
+  "hint": "Use word boundaries in your substitute command."
+}
