@@ -1,0 +1,23 @@
+{
+  "id": "d20261204-editing-swap-name-and-sc",
+  "title": "Editing: swap name and score",
+  "area": "editing",
+  "level": 1,
+  "brief": "A leaderboard CSV has score before name. Swap the two columns so names come first for the display table.",
+  "text": "100,Alice\n85,Bob",
+  "solution": ":%s/\\(.*\\),\\(.*\\)/\\2,\\1/<CR>",
+  "expect": {
+    "text": "Alice,100\nBob,85"
+  },
+  "why": "A substitute command with capture groups \\( \\) lets you reorder matched text using \\1 and \\2 in the replacement. One command fixes every line.",
+  "author": "claude (daily)",
+  "date": "2026-12-04",
+  "generated": true,
+  "model": "claude-fable-5.2",
+  "prompt": "v2.3:1433494fd023",
+  "ft": "text",
+  "cursor": [
+    1,
+    0
+  ]
+}

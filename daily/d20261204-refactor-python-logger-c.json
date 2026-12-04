@@ -1,0 +1,25 @@
+{
+  "id": "d20261204-refactor-python-logger-c",
+  "title": "Refactor: Python logger calls",
+  "area": "refactor",
+  "level": 4,
+  "brief": "Replace every print() call with logger.error() in this script so errors are captured by the monitoring system.",
+  "text": "def process(data):\n    if not data:\n        print(\"no data\")\n        return\n    print(\"bad format\")",
+  "solution": ":%s/print(\\(.*\\))/logger.error(\\1)/g<CR>",
+  "expect": {
+    "text": "def process(data):\n    if not data:\n        logger.error(\"no data\")\n        return\n    logger.error(\"bad format\")"
+  },
+  "why": "A single substitute with a capture group renames the function while keeping its arguments intact across the whole file.",
+  "author": "claude (daily)",
+  "date": "2026-12-04",
+  "generated": true,
+  "model": "claude-fable-5.2",
+  "prompt": "v2.3:17b796936c5f",
+  "ft": "python",
+  "cursor": [
+    1,
+    0
+  ],
+  "par_seconds": 25,
+  "hint": "Use a capture group to keep the arguments."
+}

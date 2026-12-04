@@ -1,0 +1,20 @@
+{
+  "id": "d20261204-keep-only-the-errors",
+  "title": "Keep only the errors",
+  "area": "editing",
+  "level": 4,
+  "brief": "A server log is full of noise. Delete every line that does not contain ERROR so the on-call engineer sees only failures.",
+  "text": "2026-12-04 INFO started\n2026-12-04 DEBUG ping ok\n2026-12-04 ERROR disk full\n2026-12-04 INFO request 42\n2026-12-04 ERROR timeout\n2026-12-04 INFO stopped",
+  "solution": ":v/ERROR/d<CR>",
+  "expect": {
+    "text": "2026-12-04 ERROR disk full\n2026-12-04 ERROR timeout"
+  },
+  "why": ":v (vglobal) runs a command on lines that do NOT match the pattern. Paired with d it deletes everything except the hits.",
+  "author": "claude (daily)",
+  "date": "2026-12-04",
+  "generated": true,
+  "model": "claude-opus-5-5",
+  "prompt": "v2.3:17b796936c5f",
+  "par_seconds": 10,
+  "hint": "The v command is the opposite of g."
+}
