@@ -1,0 +1,25 @@
+{
+  "id": "d20261205-jump-to-the-next-error-i",
+  "title": "Jump to the next ERROR in logs",
+  "area": "motions",
+  "level": 2,
+  "brief": "You are scanning a server log. Jump forward to the next ERROR line and delete it so the on-call engineer only sees warnings.",
+  "text": "INFO started\nWARN disk low\nERROR timeout\nINFO retry ok",
+  "solution": "/ERROR<CR>dd",
+  "expect": {
+    "text": "INFO started\nWARN disk low\nINFO retry ok"
+  },
+  "why": "/ERROR jumps to the next match; dd deletes that entire line. Always move before editing when the target is not under the cursor.",
+  "author": "claude (daily)",
+  "date": "2026-12-05",
+  "generated": true,
+  "model": "claude-fable-5.2",
+  "prompt": "v2.3:c88dc24645eb",
+  "ft": "text",
+  "cursor": [
+    1,
+    0
+  ],
+  "par_seconds": 10,
+  "hint": "Use / to search, then dd."
+}

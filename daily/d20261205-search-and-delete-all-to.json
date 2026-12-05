@@ -1,0 +1,25 @@
+{
+  "id": "d20261205-search-and-delete-all-to",
+  "title": "Search and delete all TODO lines",
+  "area": "search",
+  "level": 3,
+  "brief": "Remove every line that starts with TODO from a task list, keeping only actionable items.",
+  "text": "Buy milk\nTODO: Call dentist\nWalk the dog\nTODO: Fix bug #42\nRead book",
+  "solution": ":g/^TODO/d<CR>",
+  "expect": {
+    "text": "Buy milk\nWalk the dog\nRead book"
+  },
+  "why": ":g/pattern/d runs delete on every matching line in one pass.",
+  "author": "claude (daily)",
+  "date": "2026-12-05",
+  "generated": true,
+  "model": "claude-sonnet-5",
+  "prompt": "v2.3:c88dc24645eb",
+  "ft": "text",
+  "cursor": [
+    1,
+    0
+  ],
+  "par_seconds": 10,
+  "hint": "Use :g with a pattern anchored at start of line."
+}

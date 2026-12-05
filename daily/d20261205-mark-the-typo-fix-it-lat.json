@@ -1,0 +1,25 @@
+{
+  "id": "d20261205-mark-the-typo-fix-it-lat",
+  "title": "Mark the typo, fix it later",
+  "area": "marks",
+  "level": 3,
+  "brief": "Three typos are scattered in a poem. Mark each one, jump between them to fix, then return to your starting spot.",
+  "text": "The quik brown fox\njumps over the laze dog.\nThe sun shins bright.",
+  "solution": "ma/qui<CR>cwquick<Esc>/laze<CR>mbcwlazy<Esc>/shins<CR>mccwshines<Esc>`a",
+  "expect": {
+    "text": "The quick brown fox\njumps over the lazy dog.\nThe sun shines bright."
+  },
+  "why": "Marks (ma, mb, mc) let you bookmark positions; `a returns to mark a after editing elsewhere.",
+  "author": "claude (daily)",
+  "date": "2026-12-05",
+  "generated": true,
+  "model": "claude-sonnet-5",
+  "prompt": "v2.3:c88dc24645eb",
+  "ft": "text",
+  "cursor": [
+    1,
+    6
+  ],
+  "par_seconds": 25,
+  "hint": "Use ma, mb, mc to mark each typo location."
+}
