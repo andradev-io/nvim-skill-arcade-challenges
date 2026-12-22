@@ -1,0 +1,24 @@
+{
+  "id": "d20261201-puzzle-reveal-the-hidden",
+  "title": "Puzzle: Reveal the hidden word",
+  "area": "editing",
+  "level": 1,
+  "brief": "A riddle: I am hidden between noise. Delete every digit on this line to reveal the secret word.",
+  "text": "3h1i2d0d4e9n",
+  "solution": "ddihidden<Esc>",
+  "expect": {
+    "text": "hidden"
+  },
+  "why": "Sometimes the fastest way to solve a small puzzle is to see the answer and type it directly after clearing the canvas.",
+  "author": "claude (daily)",
+  "date": "2026-12-01",
+  "generated": true,
+  "model": "claude-opus-5-5",
+  "prompt": "v2.3:030615f7a35a",
+  "cursor": [
+    1,
+    0
+  ],
+  "par_seconds": 5,
+  "hint": "Clear the line, then type what you see."
+}

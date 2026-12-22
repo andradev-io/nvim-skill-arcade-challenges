@@ -1,9 +1,13 @@
 import { Vim } from '@replit/codemirror-vim'
 import { pairAction } from './autopairs'
 import { openCommentLine, toggleLines } from './comment'
+import { feedJumpKey, initJumpState, type JumpState, type JumpTarget } from './jumpLabels'
 import { findSurround, pairFor } from './surround'
-import { argumentAt, callAt, quoteAt } from './textobjects'
+import { argumentAt, callAt, quoteAt, treesitterObjectAt } from './textobjects'
 import type { Range } from './textobjects'
+import type { TreesitterObjects } from '../core/types'
+import { findHover, findDefinition, findNextDiagnostic, findPrevDiagnostic } from './lsp/lookup'
+import type { LspConfig } from '../core/types'
 
 /**
  * Connects the plugin imitations to the Vim editor: operators and motions go into its tables, and a few keys
@@ -35,6 +39,51 @@ let filetype = 'text'
 export const setFiletype = (ft: string) => {
   filetype = ft
 }
+
+// ---------- treesitter objects ----------
+
+let tsObjects: TreesitterObjects | null = null
+export const setTreesitterObjects = (objs: TreesitterObjects | null) => {
+  tsObjects = objs
+}
+
+// ---------- LSP simulation ----------
+
+let lspData: LspConfig | undefined
+let lspAwaitingG = false
+let lspAwaitingBracket: string | null = null
+/** Callback for dispatching hover tooltips from handleShimKey (set by VimEditor). */
+let lspHoverDispatch: ((pos: number, text: string) => void) | null = null
+/** Callback for clearing hover tooltips from handleShimKey (set by VimEditor). */
+let lspHoverClear: (() => void) | null = null
+
+export const setLspData = (data: LspConfig | undefined) => {
+  lspData = data
+  lspAwaitingG = false
+  lspAwaitingBracket = null
+}
+export const setLspHoverCallbacks = (
+  dispatch: ((pos: number, text: string) => void) | null,
+  clear: (() => void) | null,
+) => {
+  lspHoverDispatch = dispatch
+  lspHoverClear = clear
+}
+
+// ---------- jump motion ----------
+
+let jumpTargets: JumpTarget[] = []
+let jumpState: JumpState | null = null
+
+export const setJumpTargets = (targets: JumpTarget[]) => {
+  jumpTargets = targets
+  jumpState = null
+}
+export const getJumpState = () => jumpState
+export const clearJumpMode = () => {
+  jumpState = null
+}
+export const isSurroundAwaiting = (): boolean => awaiting !== null
 
 const P = (line: number, ch: number): Pos => ({ line, ch })
 const before = (a: Pos, b: Pos) => a.line < b.line || (a.line === b.line && a.ch <= b.ch)
@@ -121,6 +170,20 @@ export function applyShims(on: ReadonlySet<string>) {
       return from
     }) as never)
     Vim.defineMotion('arcObject', ((cm: Cm, head: Pos, args: { obj: string; textObjectInner?: boolean }) => {
+      // Check treesitter objects first when available
+      const tsKeyMap: Record<string, keyof TreesitterObjects> = { f: 'function', c: 'class', s: 'statement', p: 'parameter', b: 'block', t: 'tag' }
+      const tsKey = tsKeyMap[args.obj]
+      if (tsObjects && tsKey) {
+        const entries = tsObjects[tsKey]
+        if (entries && entries.length) {
+          const mlr = treesitterObjectAt(entries, head.line, head.ch, !!args.textObjectInner)
+          if (mlr) {
+            const visual = !!cm.state.vim?.visualMode
+            return [P(mlr[0], mlr[1]), P(mlr[2], visual ? mlr[3] - 1 : mlr[3])]
+          }
+        }
+      }
+      // Fall back to bracket-based single-line objects
       const r = OBJECTS[args.obj]?.(cm.getLine(head.line), head.ch, !!args.textObjectInner)
       if (!r) return null
       const visual = !!cm.state.vim?.visualMode
@@ -130,6 +193,16 @@ export function applyShims(on: ReadonlySet<string>) {
   if (on.has('comment')) Vim.mapCommand('gc', 'operator', 'arcComment', {}, { isEdit: true })
   if (on.has('textobjects')) {
     for (const [obj, keys] of [['a', 'a'], ['q', 'q'], ['f', 'f']] as const) {
+      for (const inner of [true, false]) {
+        for (const context of ['operatorPending', 'visual']) {
+          Vim.mapCommand(`${inner ? 'i' : 'a'}${keys}`, 'motion', 'arcObject', { obj, textObjectInner: inner }, { context })
+        }
+      }
+    }
+  }
+  if (on.has('treesitter')) {
+    // Register treesitter structural text objects: if/af, ic/ac, is/as, ip/ap, ib/ab, it/at
+    for (const [obj, keys] of [['f', 'f'], ['c', 'c'], ['s', 's'], ['p', 'p'], ['b', 'b'], ['t', 't']] as const) {
       for (const inner of [true, false]) {
         for (const context of ['operatorPending', 'visual']) {
           Vim.mapCommand(`${inner ? 'i' : 'a'}${keys}`, 'motion', 'arcObject', { obj, textObjectInner: inner }, { context })
@@ -149,6 +222,86 @@ export function handleShimKey(e: KeyboardEvent, cm: Cm, on: ReadonlySet<string>)
   if (!vim) return false
   const key = e.key
   const esc = () => Vim.handleKey(cm as never, '<Esc>', 'user')
+
+  // jump motion state machine (active when targets exist and 's' was pressed in normal mode)
+  if (jumpState) {
+    const result = feedJumpKey(jumpState, key)
+    if (result.type === 'cancel') {
+      jumpState = null
+      return true
+    }
+    if (result.type === 'jump') {
+      jumpState = null
+      cm.setCursor(P(result.target.row, result.target.col))
+      return true
+    }
+    // continue: update state, caller will refresh decorations
+    jumpState = result.state
+    return true
+  }
+
+  // initiate jump mode: 's' in normal mode when motion plugin is active and targets exist
+  if (!vim.insertMode && !vim.visualMode && key === 's' && on.has('motion') && jumpTargets.length > 0) {
+    jumpState = initJumpState(jumpTargets)
+    return true
+  }
+
+  // clear jump state on mode transitions
+  if (vim.insertMode || vim.visualMode) {
+    jumpState = null
+  }
+
+  // ---------- LSP key handling (normal mode only) ----------
+  if (!vim.insertMode && !vim.visualMode && lspData && on.has('lsp')) {
+    // Two-key sequence: g followed by d (go-to-definition)
+    if (lspAwaitingG) {
+      lspAwaitingG = false
+      if (key === 'd') {
+        const cursor = cm.getCursor()
+        const def = findDefinition(lspData, cursor)
+        if (def) cm.setCursor(P(def.target_row - 1, def.target_col))
+        return true
+      }
+      // Not 'd': fall through, g was consumed
+      return false
+    }
+    // Two-key sequence: ] or [ followed by d (diagnostic navigation)
+    if (lspAwaitingBracket !== null) {
+      const bracket = lspAwaitingBracket
+      lspAwaitingBracket = null
+      if (key === 'd') {
+        const cursor = cm.getCursor()
+        const diag = bracket === ']' ? findNextDiagnostic(lspData, cursor) : findPrevDiagnostic(lspData, cursor)
+        if (diag) cm.setCursor(P(diag.row - 1, diag.col))
+        return true
+      }
+      // Not 'd': fall through, bracket was consumed
+      return false
+    }
+    // K: hover
+    if (key === 'K') {
+      const cursor = cm.getCursor()
+      const hover = findHover(lspData, cursor)
+      if (hover) {
+        const line = cm.getLine(cursor.line)
+        const pos = cm.indexFromPos(P(cursor.line, Math.min(hover.col, line.length)))
+        lspHoverDispatch?.(pos, hover.text)
+      } else {
+        lspHoverClear?.()
+      }
+      return true
+    }
+    // g: start gd sequence
+    if (key === 'g') {
+      lspAwaitingG = true
+      return true
+    }
+    // ] or [: start diagnostic navigation sequence
+    if (key === ']' || key === '[') {
+      lspAwaitingBracket = key
+      return true
+    }
+  }
 
   // a surround waiting for its character
   if (awaiting) {

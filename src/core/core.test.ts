@@ -53,6 +53,84 @@ describe('replay', () => {
   it('reports keys it cannot run', () => {
     expect(replay('x', [1, 0], 'q').unsupported).toBe('q')
   })
+  it('jumps to a target via label when jump_targets are provided', () => {
+    const targets = [
+      { label: 'a', row: 1, col: 0 },
+      { label: 'b', row: 1, col: 6 },
+      { label: 'c', row: 2, col: 0 },
+    ]
+    const r = replay('hello world\nfoo bar', [1, 0], 'sb', [], 'text', targets)
+    expect(r.cursor).toEqual([1, 6])
+    expect(r.unsupported).toBeNull()
+  })
+  it('falls back to substitute when no jump_targets', () => {
+    const r = replay('abc', [1, 0], 'sx<Esc>')
+    expect(r.text).toBe('xbc')
+  })
+})
+
+describe('replay surround', () => {
+  it('ysiw) adds brackets around word', () => {
+    const r = replay('value', [1, 2], 'ysiw)')
+    expect(r.text).toBe('(value)')
+    expect(r.unsupported).toBeNull()
+  })
+  it('ysiw( adds spaced brackets', () => {
+    const r = replay('value', [1, 2], 'ysiw(')
+    expect(r.text).toBe('( value )')
+    expect(r.unsupported).toBeNull()
+  })
+  it('ysiw" adds quotes', () => {
+    const r = replay('value', [1, 2], 'ysiw"')
+    expect(r.text).toBe('"value"')
+    expect(r.unsupported).toBeNull()
+  })
+  it('ysa)" surrounds including outer parens', () => {
+    const r = replay('(value)', [1, 3], 'ysa)"')
+    expect(r.text).toBe('"(value)"')
+    expect(r.unsupported).toBeNull()
+  })
+  it('ds( deletes surrounding brackets', () => {
+    const r = replay('(hello)', [1, 3], 'ds(')
+    expect(r.text).toBe('hello')
+    expect(r.unsupported).toBeNull()
+  })
+  it('ds" deletes surrounding quotes', () => {
+    const r = replay('"hello"', [1, 3], 'ds"')
+    expect(r.text).toBe('hello')
+    expect(r.unsupported).toBeNull()
+  })
+  it('cs([ changes brackets to square brackets', () => {
+    // cs([: change surrounding ( to [. '[' is SPACED so pairFor('[') adds padding.
+    const r = replay('(hello)', [1, 3], 'cs([')
+    expect(r.text).toBe('[ hello ]')
+    expect(r.unsupported).toBeNull()
+  })
+  it('cs(" changes spaced parens to quotes', () => {
+    // cs(": change surrounding ( to ". findSurround detects padding on '( hello )',
+    // strips it during replacement. pairFor('"') returns unspaced quotes.
+    const r = replay('( hello )', [1, 4], 'cs("')
+    expect(r.text).toBe('"hello"')
+    expect(r.unsupported).toBeNull()
+  })
+  it('yss) whole-line surround', () => {
+    const r = replay('  hello', [1, 2], 'yss)')
+    expect(r.text).toBe('  (hello)')
+    expect(r.unsupported).toBeNull()
+  })
+  it('unsupported char reports unsupported', () => {
+    const r = replay('value', [1, 2], 'ysiwt')
+    expect(r.unsupported).toBeTruthy()
+  })
+  it('missing pair for ds reports unsupported', () => {
+    const r = replay('hello', [1, 2], 'ds(')
+    expect(r.unsupported).toBeTruthy()
+  })
+  it('count prefix on ys (ys2w))', () => {
+    const r = replay('one two three', [1, 0], 'ys2w)')
+    expect(r.text).toBe('(one two) three')
+    expect(r.unsupported).toBeNull()
+  })
 })
 
 describe('room code', () => {
@@ -143,6 +221,54 @@ describe('track', () => {
   })
 })
 
+describe('replay comment', () => {
+  it('gcc toggles current line (python)', () => {
+    const r = replay('def greet():\n    print("hi")', [1, 0], 'gcc', [], 'python')
+    expect(r.text).toBe('# def greet():\n    print("hi")')
+    expect(r.unsupported).toBeNull()
+  })
+  it('gcc uncomments already-commented line', () => {
+    const r = replay('# def greet():\n    print("hi")', [1, 0], 'gcc', [], 'python')
+    expect(r.text).toBe('def greet():\n    print("hi")')
+    expect(r.unsupported).toBeNull()
+  })
+  it('gcc defaults to # for unknown filetype', () => {
+    const r = replay('hello world', [1, 0], 'gcc', [], 'unknown')
+    expect(r.text).toBe('# hello world')
+    expect(r.unsupported).toBeNull()
+  })
+  it('{n}gcc toggles n lines', () => {
+    const r = replay('a\nb\nc\nd', [1, 0], '2gcc', [], 'python')
+    expect(r.text).toBe('# a\n# b\nc\nd')
+    expect(r.unsupported).toBeNull()
+  })
+  it('gcj toggles current and next line', () => {
+    const r = replay('def greet():\n    print("hi")', [1, 0], 'gcj', [], 'python')
+    expect(r.text).toBe('# def greet():\n#     print("hi")')
+    expect(r.unsupported).toBeNull()
+  })
+  it('gc$ toggles single line (javascript //)', () => {
+    const r = replay('const x = 1\nconst y = 2', [1, 0], 'gc$', [], 'javascript')
+    expect(r.text).toBe('// const x = 1\nconst y = 2')
+    expect(r.unsupported).toBeNull()
+  })
+  it('gcG toggles from cursor to end', () => {
+    const r = replay('a\nb\nc', [2, 0], 'gcG', [], 'python')
+    expect(r.text).toBe('a\n# b\n# c')
+    expect(r.unsupported).toBeNull()
+  })
+  it('skips blank lines when commenting', () => {
+    const r = replay('a\n\nb', [1, 0], '3gcc', [], 'python')
+    expect(r.text).toBe('# a\n\n# b')
+    expect(r.unsupported).toBeNull()
+  })
+  it('cursor lands on first non-blank after toggle', () => {
+    const r = replay('  indented line', [1, 0], 'gcc', [], 'python')
+    expect(r.cursor).toEqual([1, 2])
+    expect(r.unsupported).toBeNull()
+  })
+})
+
 describe('examples', () => {
   it('round trip through the form and pass the schema', async () => {
     const { EXAMPLES } = await import('../examples')
@@ -157,7 +283,7 @@ describe('examples', () => {
     const { EXAMPLES } = await import('../examples')
     for (const { challenge: c } of EXAMPLES) {
       if (c.expect.text === undefined) continue
-      const res = replay(c.text, c.cursor, c.solution)
+      const res = replay(c.text, c.cursor, c.solution, [], c.ft ?? 'text')
       expect(res.unsupported, c.id).toBeNull()
       expect(check(c.expect, res).ok, c.id).toBe(true)
     }
@@ -168,7 +294,7 @@ describe('examples', () => {
     expect(tracks.length).toBeGreaterThanOrEqual(3)
     for (const { challenge: c } of tracks) {
       const t = c.track!
-      const res = replay(c.text, c.cursor, c.solution, t.forbid)
+      const res = replay(c.text, c.cursor, c.solution, t.forbid, c.ft ?? 'text')
       expect(res.unsupported, c.id).toBeNull()
       expect(res.blocked, c.id).toBeNull()
       expect(checkpointsReached(t, res.visited), c.id).toBe(t.checkpoints?.length ?? 0)

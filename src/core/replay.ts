@@ -2,7 +2,11 @@
 // reaches the expected state. It is not Neovim: unsupported keys are reported, never guessed.
 // The CI replay in real Neovim stays the authority.
 import { tokens } from './keys'
-import type { Cursor } from './types'
+import { toggleLines } from '../plugins/comment'
+import { findSurround, pairFor } from '../plugins/surround'
+import { treesitterObjectAt } from '../plugins/textobjects'
+import { findDefinition, findNextDiagnostic, findPrevDiagnostic } from '../plugins/lsp/lookup'
+import type { Cursor, HarpoonConfig, JumpTargetData, LspConfig, TreesitterObjects } from './types'
 
 export interface ReplayResult {
   text: string
@@ -27,7 +31,7 @@ interface Motion {
 const lit = (t: string): string => (t === '<Space>' ? ' ' : t === '<lt>' ? '<' : t)
 const cls = (ch: string): number => (/\s/.test(ch) ? 0 : /\w/.test(ch) ? 2 : 1)
 
-export function replay(text: string, cursor: Cursor, solution: string, forbid: string[] = []): ReplayResult {
+export function replay(text: string, cursor: Cursor, solution: string, forbid: string[] = [], ft: string = 'text', jumpTargets?: JumpTargetData[], harpoon?: HarpoonConfig, treesitterObjects?: TreesitterObjects, lspData?: LspConfig): ReplayResult & { activeSlot?: string } {
   let lines = String(text).replace(/\r\n/g, '\n').split('\n')
   let r = Math.max(0, Math.min(lines.length, cursor[0] || 1) - 1)
   let c = cursor[1] || 0
@@ -40,6 +44,14 @@ export function replay(text: string, cursor: Cursor, solution: string, forbid: s
   let blocked: string | null = null
   const visited: Cursor[] = [[r + 1, c]]
   const marks: Record<string, Cursor> = {}
+  /** Harpoon virtual slots: saved buffer snapshots keyed by slot name (a-d). */
+  const hSlots: Record<string, { text: string; cursor: Cursor; ft?: string }> = {}
+  let activeSlot: string | undefined
+  if (harpoon) {
+    for (const [name, slot] of Object.entries(harpoon.slots)) {
+      hSlots[name] = { text: slot.text, cursor: slot.cursor ?? [1, 0], ft: slot.ft }
+    }
+  }
   const isForbidden = (k: string | undefined): boolean => {
     if (!k) return false
     if (forbid.includes('hjkl') && 'hjkl'.includes(k) && k.length === 1) return true
@@ -180,6 +192,20 @@ export function replay(text: string, cursor: Cursor, solution: string, forbid: s
   }
 
   function textObject(kind: string, ch: string): [number, number] | null {
+    // Check treesitter objects first when available
+    if (treesitterObjects) {
+      const tsKeyMap: Record<string, keyof TreesitterObjects> = { f: 'function', c: 'class', s: 'statement', p: 'parameter', b: 'block', t: 'tag' }
+      const tsKey = tsKeyMap[ch]
+      if (tsKey) {
+        const entries = treesitterObjects[tsKey]
+        if (entries && entries.length) {
+          const mlr = treesitterObjectAt(entries, r, c, kind === 'i')
+          if (mlr) {
+            return [off(mlr[0], mlr[1]), off(mlr[2], mlr[3])]
+          }
+        }
+      }
+    }
     const f = flat()
     const o = off(r, c)
     const L = lines[r]
@@ -407,6 +433,29 @@ export function replay(text: string, cursor: Cursor, solution: string, forbid: s
       return
     }
     if (s === 'noh' || s === 'nohlsearch') return
+// :Telescope is UI-only; the browser picker handles selection separately, so skip without error.
+    if (/^Telescope\b/i.test(s)) return
+    // :archoon add {name} — save current buffer state to a harpoon slot
+    const hAdd = s.match(/^archoon\s+add\s+([a-d])$/i)
+    if (hAdd) {
+      const name = hAdd[1].toLowerCase()
+      hSlots[name] = { text: flat(), cursor: [r + 1, c], ft }
+      activeSlot = name
+      return
+    }
+    // :archoon jump {name} — restore saved slot state
+    const hJump = s.match(/^archoon\s+jump\s+([a-d])$/i)
+    if (hJump) {
+      const name = hJump[1].toLowerCase()
+      const saved = hSlots[name]
+      if (!saved) return unsupported(':' + s)
+      setFlat(saved.text)
+      r = Math.max(0, Math.min(lines.length - 1, (saved.cursor[0] || 1) - 1))
+      c = saved.cursor[1] || 0
+      clamp()
+      activeSlot = name
+      return
+    }
     unsupported(':' + s)
   }
 
@@ -479,6 +528,94 @@ export function replay(text: string, cursor: Cursor, solution: string, forbid: s
     }
   }
 
+  // NOTE: Visual mode S{char} is not supported in replay. Authors should use ys{motion}{ch}.
+  function surroundOp(kind: 'add' | 'delete' | 'change', cnt: number): boolean {
+    if (kind === 'add') {
+      if (toks[i] === 's') {
+        // yss: surround whole line (first-non-blank to end-of-line)
+        i++
+        const ch = toks[i++]
+        if (!ch) { unsupported('yss'); return true }
+        const pair = pairFor(ch)
+        if (!pair) { unsupported('yss' + ch); return true }
+        const f = flat()
+        const fnb = off(r, firstNonBlank(r))
+        const eol = off(r, lines[r].length)
+        setFlat(f.slice(0, fnb) + pair.open + f.slice(fnb, eol) + pair.close + f.slice(eol))
+        putCursor(fnb)
+        return true
+      }
+      // ys[count]{motion}{ch} — read optional inner count
+      const innerCount = readCount()
+      const totalCnt = cnt * (innerCount || 1)
+      const k = toks[i++]
+      if (!k) { unsupported('ys'); return true }
+      let range: [number, number] | null = null
+      if (k === 'i' || k === 'a') {
+        const obj = textObject(k, toks[i++])
+        if (obj) range = obj
+      } else {
+        let arg: string | null = null
+        if (k === 'f' || k === 't' || k === 'F' || k === 'T') arg = lit(toks[i++])
+        const mo = motion(k, totalCnt, arg)
+        if (mo && mo.o !== undefined) {
+          const o = off(r, c)
+          let s0 = o
+          let e0 = mo.o + (mo.inclusive ? 1 : 0)
+          if (e0 < s0) [s0, e0] = [e0, s0]
+          range = [s0, e0]
+        }
+      }
+      if (!range) { unsupported('ys' + k); return true }
+      const ch = toks[i++]
+      if (!ch) { unsupported('ys' + k); return true }
+      const pair = pairFor(ch)
+      if (!pair) { unsupported('ys' + k + ch); return true }
+      const f = flat()
+      // Trim trailing whitespace from range when surround char is unspaced (e.g. ')' not '(')
+const rs = range[0]
+      let re = range[1]
+      const isSpaced = pair.open.length > 1 || pair.close.length > 1
+      if (!isSpaced && re > rs) {
+        while (re > rs && /\s/.test(f[re - 1])) re--
+      }
+      setFlat(f.slice(0, rs) + pair.open + f.slice(rs, re) + pair.close + f.slice(re))
+      putCursor(range[0])
+      return true
+    }
+    if (kind === 'delete') {
+      const ch = toks[i++]
+      if (!ch) { unsupported('ds'); return true }
+      const f = flat()
+      const found = findSurround(f, off(r, c), ch)
+      if (!found) { unsupported('ds' + ch); return true }
+      const closeStart = found.closeAt - (found.closeLen - 1)
+      setFlat(f.slice(0, found.openAt) + f.slice(found.openAt + found.openLen, closeStart) + f.slice(found.closeAt + 1))
+      putCursor(found.openAt)
+      return true
+    }
+    if (kind === 'change') {
+      const oldCh = toks[i++]
+      const newCh = toks[i++]
+      if (!oldCh || !newCh) { unsupported('cs'); return true }
+      const f = flat()
+      const found = findSurround(f, off(r, c), oldCh)
+      if (!found) { unsupported('cs' + oldCh); return true }
+      const newPair = pairFor(newCh)
+      if (!newPair) { unsupported('cs' + oldCh + newCh); return true }
+      const closeStart = found.closeAt - (found.closeLen - 1)
+      // Match surroundSwap in vimGlue.ts: simply replace old delimiters with new pair,
+      // preserving inner text exactly as-is (no padding manipulation).
+      const inner = f.slice(found.openAt + found.openLen, closeStart)
+      const before = f.slice(0, found.openAt)
+      const after = f.slice(found.closeAt + 1)
+      setFlat(before + newPair.open + inner + newPair.close + after)
+      putCursor(found.openAt)
+      return true
+    }
+    return false
+  }
+
   while (i < toks.length && !fail) {
     const count = readCount()
     const cnt = count || 1
@@ -515,6 +652,31 @@ export function replay(text: string, cursor: Cursor, solution: string, forbid: s
         break
       case 'x':
         deleteRange(o, Math.min(off(r, L.length), o + cnt))
+        break
+      case 's':
+        if (jumpTargets && jumpTargets.length > 0) {
+          // label-based jump: read label chars from token stream, find matching target
+          let label = ''
+          while (i < toks.length) {
+            const ch = toks[i]
+            if (ch.length !== 1 || !/[a-z;]/i.test(ch)) break
+            label += ch.toLowerCase()
+            i++
+            const match = jumpTargets.find((t) => t.label === label)
+            if (match) {
+              r = match.row - 1 // row is 1-based in schema, r is 0-based internally
+              c = match.col
+              clamp()
+              break
+            }
+            // check if any target starts with current prefix
+            if (!jumpTargets.some((t) => t.label.startsWith(label))) break
+          }
+        } else {
+          // substitute: delete char under cursor, enter insert mode
+          deleteRange(o, Math.min(off(r, L.length), o + cnt))
+          readInsert(o)
+        }
         break
       case 'D':
         deleteRange(o, off(r, L.length))
@@ -574,14 +736,107 @@ export function replay(text: string, cursor: Cursor, solution: string, forbid: s
       case ':':
         exCommand()
         break
-      case 'g':
-        if (toks[i] === 'g') {
+      case 'K':
+        // LSP hover: no state change in replay (tooltip is UI-only)
+        break
+      case ']': {
+        const bk = toks[i]
+        if (bk === 'd' && lspData) {
           i++
+          const diag = findNextDiagnostic(lspData, { line: r, ch: c })
+          if (diag) {
+            r = diag.row - 1
+            c = diag.col
+            clamp()
+          }
+        } else {
+          unsupported(']')
+        }
+        break
+      }
+      case '[': {
+        const bk2 = toks[i]
+        if (bk2 === 'd' && lspData) {
+          i++
+          const diag = findPrevDiagnostic(lspData, { line: r, ch: c })
+          if (diag) {
+            r = diag.row - 1
+            c = diag.col
+            clamp()
+          }
+        } else {
+          unsupported('[')
+        }
+        break
+      }
+      case 'g': {
+        // NOTE: Visual mode gc is not supported in replay. Authors should use normal-mode gc{motion} or gcc.
+        const gk = toks[i++]
+        if (gk === 'g') {
           r = count ? Math.min(lines.length, count) - 1 : 0
           c = firstNonBlank(r)
           clamp()
-        } else unsupported('g' + (toks[i] || ''))
+        } else if (gk === 'd' && lspData) {
+          // go-to-definition: move cursor to target position
+          const def = findDefinition(lspData, { line: r, ch: c })
+          if (def) {
+            r = def.target_row - 1
+            c = def.target_col
+            clamp()
+          }
+        } else if (gk === 'c') {
+          const next = toks[i]
+          if (next === 'c') {
+            // gcc: toggle current line (or {n}gcc for n lines)
+            i++
+            const cnt2 = readCount()
+            const total = cnt * (cnt2 || 1)
+            const last = Math.min(lines.length - 1, r + total - 1)
+            const range = lines.slice(r, last + 1)
+            const toggled = toggleLines(range, ft)
+            lines.splice(r, last - r + 1, ...toggled)
+            c = firstNonBlank(r)
+            clamp()
+          } else {
+            // gc{motion}: consume motion tokens like operator() does
+            let arg: string | null = null
+            const mk = next
+            i++
+            if (mk === 'f' || mk === 't' || mk === 'F' || mk === 'T') arg = lit(toks[i++])
+            if (mk === 'G') arg = count ? 'n' : 'none'
+            const wk = mk
+            const mo = motion(wk, cnt, arg)
+            if (!mo) {
+              unsupported('gc' + (mk || ''))
+              break
+            }
+            let startLine: number
+            let endLine: number
+            if (mo.line !== undefined) {
+              startLine = Math.min(r, mo.line)
+              endLine = Math.max(r, mo.line)
+            } else {
+              const [er, ec] = pos(mo.o as number)
+              startLine = Math.min(r, er)
+              endLine = Math.max(r, er)
+              // If motion ends at column 0 of a later line, exclude that line
+              if (er > r && ec === 0) endLine = er - 1
+              if (r > er && ec === 0) startLine = er + 1
+            }
+            if (startLine <= endLine) {
+              const range = lines.slice(startLine, endLine + 1)
+              const toggled = toggleLines(range, ft)
+              lines.splice(startLine, endLine - startLine + 1, ...toggled)
+            }
+            r = startLine
+            c = firstNonBlank(r)
+            clamp()
+          }
+        } else {
+          unsupported('g' + (gk || ''))
+        }
         break
+      }
       case 'm': {
         const name = toks[i++]
         if (name && /^[a-zA-Z]$/.test(name)) marks[name] = [r, c]
@@ -629,8 +884,14 @@ export function replay(text: string, cursor: Cursor, solution: string, forbid: s
       case 'd':
       case 'c':
       case 'y':
-        if (isForbidden(toks[i])) blocked = blocked ?? toks[i]
-        operator(t, cnt, count, L, o)
+        if (toks[i] === 's') {
+          i++
+          const kind = t === 'y' ? 'add' : t === 'd' ? 'delete' : 'change'
+          surroundOp(kind, cnt)
+        } else {
+          if (isForbidden(toks[i])) blocked = blocked ?? toks[i]
+          operator(t, cnt, count, L, o)
+        }
         break
       default:
         if (isForbidden(t)) {
@@ -654,5 +915,5 @@ export function replay(text: string, cursor: Cursor, solution: string, forbid: s
       visited.push([r + 1, c])
     }
   }
-  return { text: lines.join('\n'), cursor: [r + 1, c], unsupported: fail, visited, blocked }
+  return { text: lines.join('\n'), cursor: [r + 1, c], unsupported: fail, visited, blocked, activeSlot }
 }

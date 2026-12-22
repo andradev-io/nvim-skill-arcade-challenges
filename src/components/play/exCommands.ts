@@ -12,6 +12,10 @@ export interface EditorSink {
   note?: (text: string) => void
   /** Tab / buffer navigation. */
   tab?: (action: TabAction) => void
+/** Terminal page actions: `:retry`, `:hint`, `:nextchallenge`, `:palette`, or `picker:<type>`. */
+  action?: (name: 'retry' | 'hint' | 'next' | 'palette' | `picker:${string}`) => void
+  /** Harpoon slot operations: add current buffer to a slot, or jump to a saved slot. */
+  harpoon?: (action: 'add' | 'jump', slot: string) => void
 }
 
 let sink: EditorSink = {}
@@ -92,6 +96,18 @@ function install() {
     define(name, prefix, () => say(`:${name} has no effect here: the browser terminal has no windows`))
   }
 
+  define('retry', 'retry', () => sink.action?.('retry'))
+  define('hint', 'hint', () => sink.action?.('hint'))
+  define('nextchallenge', 'nextc', () => sink.action?.('next'))
+  define('palette', 'palette', () => sink.action?.('palette'))
+
+  define('Telescope', 'Tel', (_cm, p) => {
+    const arg = (p.argString ?? '').trim().split(/\s+/)[0] ?? ''
+    const map: Record<string, string> = { find_files: 'find_files', fd: 'find_files', live_grep: 'grep', lg: 'grep', buffers: 'buffers' }
+    const type = map[arg] ?? 'find_files'
+    sink.action?.(`picker:${type}`)
+  })
+
   define('tabnew', 'tabnew', () => sink.tab?.('new'))
   define('tabedit', 'tabe', () => sink.tab?.('new'))
   define('tabclose', 'tabc', () => sink.tab?.('close'))
@@ -103,6 +119,13 @@ function install() {
   define('bNext', 'bN', () => sink.tab?.('prev'))
   define('bdelete', 'bd', () => sink.tab?.('close'))
   define('bwipeout', 'bw', () => sink.tab?.('close'))
+
+  define('archoon', 'archoon', (_cm, p) => {
+    const arg = (p.argString ?? '').trim()
+    const m = /^(add|jump)\s+([a-d])$/i.exec(arg)
+    if (!m) return say('Usage: :archoon add|jump {a-d}')
+    sink.harpoon?.(m[1].toLowerCase() as 'add' | 'jump', m[2].toLowerCase())
+  })
 
   define('move', 'm', (cm, p) => {
     const cursor = cm.getCursor().line + 1

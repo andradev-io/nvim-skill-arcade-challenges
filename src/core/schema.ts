@@ -1,24 +1,25 @@
 // Mirrors lua/skill_arcade/schema.lua so authors get instant feedback.
 // The real gate is CI (schema + replay in Neovim).
 import { tokens } from './keys'
-import type { Challenge, Cursor, DraftForm, Expect, Forbid, Track } from './types'
+import type { Challenge, Cursor, DraftForm, Expect, Forbid, LspConfig, Track } from './types'
 
 export const REPO = 'andradev-io/nvim-skill-arcade-challenges'
 export const AREAS = ['motions', 'textobjects', 'editing', 'search', 'macros', 'registers', 'marks', 'windows', 'quickfix', 'diagnostics', 'track', 'refactor', 'plugins']
 export const FILETYPES = ['text', 'lua', 'python', 'javascript', 'typescript', 'go', 'cs', 'markdown', 'json', 'html']
-export const GROUPS = ['jump', 'surround', 'textobjects', 'comment', 'picker', 'keyhints', 'files', 'bookmarks', 'trouble', 'replace', 'multicursor', 'move', 'treesitter']
+export const GROUPS = ['jump', 'surround', 'textobjects', 'comment', 'picker', 'keyhints', 'files', 'bookmarks', 'trouble', 'replace', 'multicursor', 'move', 'treesitter', 'whichkey']
 export const PRESETS = ['', 'diagnostics', 'splits', 'alt_buffer', 'quickfix_hits']
 
 const EX_ALLOWED = new Set(
-  's substitute g global v vglobal m move t co copy d delete y yank j join norm normal sort noh nohlsearch tabnew copen cclose cc cn cnext cp cprev vim vimgrep only sp split vs vsplit b buffer tabclose'.split(' '),
+  's substitute g global v vglobal m move t co copy d delete y yank j join norm normal sort noh nohlsearch tabnew copen cclose cc cn cnext cp cprev vim vimgrep only sp split vs vsplit b buffer tabclose Telescope archoon'.split(' '),
 )
 
 export const EMPTY_FORM: DraftForm = {
   title: '', id: '', idTouched: false, area: 'motions', level: '2', brief: '', text: '', crow: '1', ccol: '0', ft: 'text',
   etext: '', erow: '', ecol: '', windows: '', layout: '', extraTabs: '', qidx: '', qsize: '', qall: '', floatText: '',
   marks: '', altBuffer: false, preset: '', presetRows: '', solution: '', why: '', hint: '', author: '',
-  hgroup: '', htip: '', pluginPar: '', needs: '',
+  hgroup: '', htip: '', pluginPar: '', needs: '', jumpTargets: '', pickerJson: '',
   goalRow: '', goalCol: '', checkpoints: '', forbidHjkl: false, forbidArrows: false, forbidMouse: false,
+harpoonSlots: '', harpoonSequence: '', whichKeyJson: '', treesitterObjectsJson: '', lspJson: '',
 }
 
 /** Inverse of buildChallenge: fills the form from a challenge (an example or a published one). */
@@ -60,12 +61,23 @@ export function challengeToForm(c: Partial<Challenge>): DraftForm {
     htip,
     pluginPar: num(c.plugin_par),
     needs: c.needs ?? '',
+    jumpTargets: (c.jump_targets ?? []).map((t) => `${t.label}:${t.row}:${t.col}`).join(', '),
+pickerJson: c.picker ? JSON.stringify(c.picker, null, 2) : '',
+    harpoonSlots: Object.entries(c.harpoon?.slots ?? {}).map(([k, s]) => {
+      const cur = s.cursor ? `|${s.cursor.join(':')}` : ''
+      const ft = s.ft ? `|${s.ft}` : ''
+      return `${k}=${s.text.replace(/\|/g, '\\|')}${cur}${ft}`
+    }).join(', '),
+    harpoonSequence: (c.harpoon?.sequence ?? []).join(','),
     goalRow: num(c.track?.goal[0]),
     goalCol: num(c.track?.goal[1]),
     checkpoints: formatCheckpoints(c.track?.checkpoints),
     forbidHjkl: !!c.track?.forbid?.includes('hjkl'),
     forbidArrows: !!c.track?.forbid?.includes('arrows'),
     forbidMouse: !!c.track?.forbid?.includes('mouse'),
+    whichKeyJson: c.which_key ? JSON.stringify(c.which_key, null, 2) : '',
+treesitterObjectsJson: c.treesitter_objects ? JSON.stringify(c.treesitter_objects, null, 2) : '',
+    lspJson: c.lsp ? JSON.stringify(c.lsp, null, 2) : '',
   }
 }
 
@@ -258,9 +270,59 @@ export function buildChallenge(f: DraftForm): BuildResult {
   const pp = intOrNull(f.pluginPar)
   if (pp !== null) c.plugin_par = pp
   if (f.needs) c.needs = f.needs
+  if (f.jumpTargets.trim()) {
+    const jt: import('./types').JumpTargetData[] = []
+    for (const raw of f.jumpTargets.split(',')) {
+      const part = raw.trim()
+      if (!part) continue
+      const m = part.match(/^([a-z]{1,2}):(\d+):(\d+)$/)
+      if (m) jt.push({ label: m[1], row: Number(m[2]), col: Number(m[3]) })
+    }
+    if (jt.length) c.jump_targets = jt
+  }
+  if (f.pickerJson.trim()) {
+    try {
+      const parsed = JSON.parse(f.pickerJson) as import('./types').PickerConfig
+      if (parsed && Array.isArray(parsed.items) && parsed.items.length) c.picker = parsed
+    } catch {
+      errors.push('picker config is not valid JSON')
+    }
+  }
   if (f.hgroup) {
     if (!f.htip.trim()) errors.push('add a tip for the plugin group')
     c.helps = { [f.hgroup]: f.htip.trim() }
+  }
+  if (f.harpoonSlots.trim()) {
+    const slots: Record<string, import('./types').HarpoonSlot> = {}
+    for (const raw of f.harpoonSlots.split(',')) {
+      const part = raw.trim()
+      if (!part) continue
+      const eq = part.indexOf('=')
+      if (eq < 0) { errors.push(`harpoon slot missing '=': ${part}`); continue }
+      const name = part.slice(0, eq).trim()
+      if (!/^[a-d]$/.test(name)) { errors.push(`harpoon slot name must be a-d: ${name}`); continue }
+      const rest = part.slice(eq + 1)
+      // split on unescaped |
+      const segs: string[] = []
+      let cur = ''
+      for (let k = 0; k < rest.length; k++) {
+        if (rest[k] === '|' && rest[k - 1] !== '\\') { segs.push(cur); cur = ''; continue }
+        cur += rest[k]
+      }
+      segs.push(cur)
+      const text = segs[0].replace(/\\\|/g, '|') ?? ''
+      const slot: import('./types').HarpoonSlot = { text }
+      if (segs[1]) {
+        const cp = segs[1].split(':').map(Number)
+        if (cp.every((n) => Number.isInteger(n))) slot.cursor = cp as Cursor
+      }
+      if (segs[2]) slot.ft = segs[2]
+      slots[name] = slot
+    }
+    if (Object.keys(slots).length) {
+      const seq = f.harpoonSequence.trim() ? f.harpoonSequence.split(',').map((s) => s.trim()).filter((s) => /^[a-d]$/.test(s)) : undefined
+      c.harpoon = { slots, sequence: seq?.length ? seq : undefined }
+    }
   }
 
   if (!c.title) errors.push('title is required')
@@ -283,6 +345,33 @@ export function buildChallenge(f: DraftForm): BuildResult {
     if (row > Math.max(1, lineCount)) errors.push(`preset line ${row} is outside the text`)
   }
   if (c.preset === 'quickfix_hits' && !c.preset_rows) errors.push('quickfix_hits needs preset lines')
+  if (f.whichKeyJson.trim()) {
+    try {
+      const parsed = JSON.parse(f.whichKeyJson) as import('./types').ChallengeWhichKey
+      if (parsed.prefixes && Array.isArray(parsed.prefixes)) c.which_key = parsed
+      else errors.push('which_key must have a prefixes array')
+    } catch {
+      errors.push('which_key is not valid JSON')
+    }
+  }
+if (f.treesitterObjectsJson.trim()) {
+    try {
+      const parsed = JSON.parse(f.treesitterObjectsJson) as import('./types').TreesitterObjects
+      if (parsed && typeof parsed === 'object') c.treesitter_objects = parsed
+      else errors.push('treesitter_objects must be an object')
+    } catch {
+      errors.push('treesitter_objects is not valid JSON')
+    }
+  }
+  if (f.lspJson.trim()) {
+    try {
+      const parsed = JSON.parse(f.lspJson) as LspConfig
+      if (parsed && typeof parsed === 'object') c.lsp = parsed
+      else errors.push('lsp config must be an object')
+    } catch {
+      errors.push('lsp config is not valid JSON')
+    }
+  }
   return { data: c, errors }
 }
 

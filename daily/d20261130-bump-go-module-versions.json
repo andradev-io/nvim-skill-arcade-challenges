@@ -1,0 +1,25 @@
+{
+  "id": "d20261130-bump-go-module-versions",
+  "title": "Bump Go module versions",
+  "area": "search",
+  "level": 3,
+  "brief": "Three require lines have v1.0.0. Bump them all to v1.1.0 without touching other version numbers.",
+  "text": "module example.com/app\n\ngo 1.21\n\nrequire (\n\tgithub.com/lib/foo v1.0.0\n\tgithub.com/lib/bar v2.3.0\n\tgithub.com/lib/baz v1.0.0\n\tgithub.com/lib/qux v1.0.0\n)",
+  "solution": ":g/v1\\.0\\.0/s//v1.1.0/<CR>",
+  "expect": {
+    "text": "module example.com/app\n\ngo 1.21\n\nrequire (\n\tgithub.com/lib/foo v1.1.0\n\tgithub.com/lib/bar v2.3.0\n\tgithub.com/lib/baz v1.1.0\n\tgithub.com/lib/qux v1.1.0\n)"
+  },
+  "why": ":g finds lines matching v1.0.0, then :s replaces only on those lines. This avoids changing v2.3.0 or go 1.21.",
+  "author": "claude (daily)",
+  "date": "2026-11-30",
+  "generated": true,
+  "model": "claude-sonnet-5",
+  "prompt": "v2.3:8e82a2ae7993",
+  "ft": "go",
+  "cursor": [
+    6,
+    20
+  ],
+  "par_seconds": 18,
+  "hint": "Use :g to filter lines, then :s to replace."
+}

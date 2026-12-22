@@ -1,0 +1,21 @@
+{
+  "id": "d20261129-fix-python-indentation",
+  "title": "Fix Python indentation",
+  "area": "editing",
+  "level": 2,
+  "brief": "Correct inconsistent indentation in a Python snippet by replacing tabs with 4 spaces.",
+  "text": "def foo():\n\tprint('hi')\n\t\treturn True",
+  "solution": ":%s/\\t/    /g<CR>",
+  "expect": {
+    "text": "def foo():\n    print('hi')\n        return True"
+  },
+  "why": "Global substitution replaces all tabs with four spaces for consistent Python style.",
+  "author": "claude (daily)",
+  "date": "2026-11-29",
+  "generated": true,
+  "model": "claude-sonnet-5",
+  "prompt": "v2.3:8adc422b4c4e",
+  "ft": "python",
+  "par_seconds": 10,
+  "hint": "Replace tabs with spaces."
+}

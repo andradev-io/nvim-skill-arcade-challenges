@@ -13,10 +13,12 @@ import { AdminPage } from './pages/AdminPage'
 import { ChallengesPage } from './pages/ChallengesPage'
 import { CreatePage } from './pages/CreatePage'
 import { HomePage } from './pages/HomePage'
+import { StatsPage } from './pages/StatsPage'
 import { SupportPage } from './pages/SupportPage'
 
 // The terminal pulls in the Vim editor (CodeMirror): load it in its own chunk.
 const TerminalPage = lazy(() => import('./pages/TerminalPage').then((m) => ({ default: m.TerminalPage })))
+const ArcadePage = lazy(() => import('./pages/ArcadePage').then((m) => ({ default: m.ArcadePage })))
 
 const TITLES: Record<Route, string> = {
   home: 'arcade.nvim: train your Neovim with your own keybinds',
@@ -27,6 +29,18 @@ const TITLES: Record<Route, string> = {
   ai: 'AI challenges | arcade.nvim',
   account: 'Account | arcade.nvim',
   admin: 'Admin | arcade.nvim',
+  stats: 'Stats | arcade.nvim',
+  arcade: 'Arcade | arcade.nvim',
+}
+
+/** Shared full-screen layout for pages that fill the viewport under the header (terminal, arcade). */
+function FullScreenLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <Box sx={{ height: '100dvh', display: 'flex', flexDirection: 'column' }}>
+      <TopBar fluid />
+      <Suspense fallback={null}>{children}</Suspense>
+    </Box>
+  )
 }
 
 export default function App() {
@@ -47,15 +61,20 @@ export default function App() {
     if (route !== 'terminal') window.scrollTo({ top: 0 })
   }, [route])
 
-  // the terminal fills the screen under the header; every other page scrolls normally
+  // the terminal and arcade fill the screen under the header; every other page scrolls normally
   if (route === 'terminal') {
     return (
-      <Box sx={{ height: '100dvh', display: 'flex', flexDirection: 'column' }}>
-        <TopBar fluid />
-        <Suspense fallback={null}>
-          <TerminalPage />
-        </Suspense>
-      </Box>
+      <FullScreenLayout>
+        <TerminalPage />
+      </FullScreenLayout>
+    )
+  }
+
+  if (route === 'arcade') {
+    return (
+      <FullScreenLayout>
+        <ArcadePage />
+      </FullScreenLayout>
     )
   }
 
@@ -69,6 +88,7 @@ export default function App() {
         {route === 'challenges' && <ChallengesPage />}
         {route === 'ai' && <AiPage />}
         {route === 'account' && <AccountPage />}
+        {route === 'stats' && <StatsPage />}
         {route === 'admin' && <AdminPage />}
       </Container>
       <Footer />
