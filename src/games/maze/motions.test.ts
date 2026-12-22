@@ -1,6 +1,14 @@
 import { describe, it, expect } from 'vitest'
 import type { CellType } from './types'
-import { moveDirectional, wordForward, wordBackward, wordEnd, repeatWordMotion, findChar } from './motions'
+import {
+  moveDirectional,
+  wordForward,
+  wordBackward,
+  wordEnd,
+  repeatWordMotion,
+  findChar,
+  closedDoorBetween,
+} from './motions'
 
 // Helper to build grids concisely
 function grid(rows: string[]): CellType[][] {
@@ -58,6 +66,39 @@ describe('moveDirectional', () => {
     const wallGrid = grid(['.#.'])
     const result = moveDirectional(wallGrid, 0, 0, 0, 1, 1)
     expect(result).toEqual({ row: 0, col: 0 })
+  })
+
+  it('stops before a closed door that is not the last step', () => {
+    const doorGrid = grid(['..D..'])
+    const result = moveDirectional(doorGrid, 0, 0, 0, 1, 4)
+    expect(result).toEqual({ row: 0, col: 1 })
+  })
+
+  it('lands on a closed door when it is the last step', () => {
+    const doorGrid = grid(['..D..'])
+    const result = moveDirectional(doorGrid, 0, 0, 0, 1, 2)
+    expect(result).toEqual({ row: 0, col: 2 })
+  })
+})
+
+describe('closedDoorBetween', () => {
+  const g = grid([
+    '..#..',
+    '#D###',
+    '.....',
+  ])
+
+  it('detects a door strictly between two positions in reading order', () => {
+    expect(closedDoorBetween(g, { row: 0, col: 0 }, { row: 2, col: 0 })).toBe(true)
+  })
+
+  it('ignores a door at either endpoint', () => {
+    expect(closedDoorBetween(g, { row: 0, col: 0 }, { row: 1, col: 1 })).toBe(false)
+    expect(closedDoorBetween(g, { row: 1, col: 1 }, { row: 2, col: 4 })).toBe(false)
+  })
+
+  it('works backward as well as forward', () => {
+    expect(closedDoorBetween(g, { row: 2, col: 3 }, { row: 0, col: 3 })).toBe(true)
   })
 })
 

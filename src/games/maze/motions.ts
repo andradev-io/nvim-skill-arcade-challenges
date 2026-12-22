@@ -21,12 +21,36 @@ export function moveDirectional(
     const nr = r + dr
     const nc = c + dc
     if (nr < 0 || nr >= height || nc < 0 || nc >= width) break
-    if (grid[nr][nc] === 'wall') break
+    const cell = grid[nr][nc]
+    if (cell === 'wall') break
+    // A closed door stops the move unless it is the last step; the caller decides whether it opens.
+    if (cell === 'door' && i < count - 1) break
     r = nr
     c = nc
   }
 
   return { row: r, col: c }
+}
+
+/**
+ * True when a closed door lies strictly between two positions in reading order.
+ * Word and find motions jump in reading order, so a door between start and destination
+ * means the jump would skip a door the player has not opened yet.
+ */
+export function closedDoorBetween(
+  grid: CellType[][],
+  from: { row: number; col: number },
+  to: { row: number; col: number },
+): boolean {
+  const width = grid[0]?.length ?? 0
+  const a = from.row * width + from.col
+  const b = to.row * width + to.col
+  const lo = Math.min(a, b)
+  const hi = Math.max(a, b)
+  for (let idx = lo + 1; idx < hi; idx++) {
+    if (grid[Math.floor(idx / width)]?.[idx % width] === 'door') return true
+  }
+  return false
 }
 
 /**

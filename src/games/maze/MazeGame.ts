@@ -3,7 +3,15 @@ import { GameLoop } from '../engine/GameLoop'
 import { InputManager } from '../engine/InputManager'
 import { MazeRenderer } from './MazeRenderer'
 import type { CellType, DoorSpec, MazeLevel, MotionTrail } from './types'
-import { moveDirectional, wordForward, wordBackward, wordEnd, repeatWordMotion, findChar } from './motions'
+import {
+  moveDirectional,
+  wordForward,
+  wordBackward,
+  wordEnd,
+  repeatWordMotion,
+  findChar,
+  closedDoorBetween,
+} from './motions'
 
 const CELL_SIZE = 32
 const PARSER_TIMEOUT_MS = 1500
@@ -456,6 +464,18 @@ export class MazeGame implements GameEngine {
       }
       default:
         return
+    }
+
+    // Jumps (w/b/e/f/t) cannot skip over a closed door between start and destination
+    const moved = newRow !== prevRow || newCol !== prevCol
+    if (
+      moved &&
+      !'hjkl'.includes(motion) &&
+      closedDoorBetween(this.grid, { row: prevRow, col: prevCol }, { row: newRow, col: newCol })
+    ) {
+      result = 'blocked'
+      newRow = prevRow
+      newCol = prevCol
     }
 
     // Check if destination is a door — only open if requiredMotion matches
